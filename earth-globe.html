@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Earth 3D — Physical Features</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: radial-gradient(ellipse at center, #050d1a 0%, #000308 100%);
+    color: #fff;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    user-select: none;
+  }
+  canvas { display:block; }
+
+  /* ── TITLE ── */
+  #title {
+    position: fixed;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+    pointer-events: none;
+    z-index: 10;
+  }
+  #title h1 {
+    font-size: clamp(14px,2.2vw,22px);
+    font-weight: 200;
+    letter-spacing: 5px;
+    text-transform: uppercase;
+    color: #c8e0ff;
+  }
+  #title p {
+    font-size: 10px;
+    letter-spacing: 3px;
+    opacity: .4;
+    margin-top: 4px;
+  }
+
+  /* ── TOOLTIP ── */
+  #tooltip {
+    position: fixed;
+    display: none;
+    z-index: 100;
+    max-width: 290px;
+    background: rgba(4,14,30,.9);
+    border: 1px solid rgba(120,190,255,.2);
+    border-radius: 14px;
+    padding: 16px 20px;
+    backdrop-filter: blur(14px);
+    box-shadow: 0 8px 40px rgba(0,0,0,.6), 0 0 0 1px rgba(120,190,255,.05);
+    animation: fadeIn .15s ease;
+  }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+  #tooltip .t-type {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+  #tooltip .t-name {
+    font-size: 19px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    line-height: 1.2;
+  }
+  #tooltip .t-desc {
+    font-size: 12.5px;
+    line-height: 1.65;
+    opacity: .8;
+  }
+  #tooltip .t-stat {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255,255,255,.1);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #a0cfff;
+    letter-spacing: .4px;
+  }
+  #tooltip .t-close {
+    position: absolute;
+    top: 10px; right: 12px;
+    cursor: pointer;
+    opacity: .5;
+    font-size: 16px;
+    line-height: 1;
+  }
+  #tooltip .t-close:hover { opacity:1; }
+
+  /* ── LEGEND ── */
+  #legend {
+    position: fixed;
+    bottom: 18px;
+    left: 16px;
+    background: rgba(4,14,30,.8);
+    border: 1px solid rgba(120,190,255,.12);
+    border-radius: 12px;
+    padding: 14px 16px;
+    backdrop-filter: blur(12px);
+    z-index: 10;
+    max-height: calc(100vh - 120px);
+    overflow-y: auto;
+  }
+  #legend::-webkit-scrollbar { width: 4px; }
+  #legend::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); border-radius:2px; }
+  #legend h3 {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 2.5px;
+    opacity: .5;
+    margin-bottom: 12px;
+  }
+  .leg { display:flex; align-items:center; gap:9px; margin-bottom:7px; font-size:11.5px; cursor:default; }
+  .leg-dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; box-shadow:0 0 4px currentColor; }
+
+  /* ── INSTRUCTIONS ── */
+  #hint {
+    position: fixed;
+    bottom: 18px;
+    right: 16px;
+    font-size: 10px;
+    opacity: .3;
+    line-height: 1.9;
+    text-align: right;
+    z-index: 10;
+    letter-spacing: .5px;
+  }
+
+  /* ── LOADING ── */
+  #loading {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 200;
+    background: #000308;
+    transition: opacity .6s;
+  }
+  #loading.hidden { opacity:0; pointer-events:none; }
+  .spin {
+    width: 52px; height: 52px;
+    border: 2px solid rgba(80,160,255,.15);
+    border-top-color: #4ec9ff;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin-bottom: 18px;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #loading p { font-size:12px; letter-spacing:3px; text-transform:uppercase; opacity:.5; }
+
+  /* ── COUNTER ── */
+  #counter {
+    position: fixed;
+    top: 18px;
+    right: 16px;
+    font-size: 10px;
+    letter-spacing:1px;
+    opacity:.35;
+    z-index:10;
+  }
+</style>
+</head>
+<body>
+
+<div id="loading"><div class="spin"></div><p>Loading Earth…</p></div>
+
+<div id="title">
+  <h1>Earth Physical Features</h1>
+  <p>Interactive 3D Globe</p>
+</div>
+<div id="counter"></div>
+<div id="tooltip"></div>
+<div id="legend"></div>
+<div id="hint">Drag to rotate &bull; Scroll to zoom<br>Tap a marker for details</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ================================================================
+//  FEATURE DATABASE  (62 entries)
+// ================================================================
+const CATEGORIES = [
+  { key:'mountain',  color:'#FF6B6B', label:'Mountains'       },
+  { key:'range',     color:'#FF9F4A', label:'Mountain Ranges'  },
+  { key:'river',     color:'#4ECDC4', label:'Rivers'           },
+  { key:'ocean',     color:'#45B7D1', label:'Oceans'           },
+  { key:'sea',       color:'#5DADE2', label:'Seas & Gulfs'     },
+  { key:'lake',      color:'#85C1E9', label:'Lakes'            },
+  { key:'forest',    color:'#2ECC71', label:'Forests'          },
+  { key:'plain',     color:'#A9DFBF', label:'Plains & Steppes' },
+  { key:'desert',    color:'#F7DC6F', label:'Deserts'          },
+  { key:'island',    color:'#C39BD3', label:'Islands & Poles'  },
+  { key:'hill',      color:'#D4AC0D', label:'Hills'            },
+];
+const CAT_COLOR = Object.fromEntries(CATEGORIES.map(c=>[c.key,c.color]));
+
+const FEATURES = [
+  // ── Mountains ──────────────────────────────────────────────
+  { name:'Mount Everest',      cat:'mountain', lat:27.9881, lng:86.9250,
+    desc:'Highest point on Earth, on the Nepal–Tibet border.',
+    stat:'Elevation: 8,849 m (29,032 ft)' },
+  { name:'K2',                 cat:'mountain', lat:35.8800, lng:76.5153,
+    desc:'Second highest peak — known as the Savage Mountain.',
+    stat:'Elevation: 8,611 m (28,251 ft)' },
+  { name:'Kangchenjunga',      cat:'mountain', lat:27.7025, lng:88.1475,
+    desc:'Third highest mountain on the India–Nepal border.',
+    stat:'Elevation: 8,586 m (28,169 ft)' },
+  { name:'Mount Kilimanjaro',  cat:'mountain', lat:-3.0674, lng:37.3556,
+    desc:'Highest peak in Africa; a dormant stratovolcano.',
+    stat:'Elevation: 5,895 m (19,341 ft)' },
+  { name:'Aconcagua',          cat:'mountain', lat:-32.6532, lng:-70.0109,
+    desc:'Highest peak in the Western & Southern Hemisphere.',
+    stat:'Elevation: 6,961 m (22,838 ft)' },
+  { name:'Denali',             cat:'mountain', lat:63.0695, lng:-151.0074,
+    desc:'Highest peak in North America.',
+    stat:'Elevation: 6,190 m (20,310 ft)' },
+  { name:'Mount Elbrus',       cat:'mountain', lat:43.3499, lng:42.4453,
+    desc:'Highest peak in Europe; dormant Caucasus volcano.',
+    stat:'Elevation: 5,642 m (18,510 ft)' },
+  { name:'Mont Blanc',         cat:'mountain', lat:45.8326, lng:6.8652,
+    desc:'Highest Alpine peak on the France–Italy border.',
+    stat:'Elevation: 4,808 m (15,774 ft)' },
+  { name:'Vinson Massif',      cat:'mountain', lat:-78.5254, lng:-85.6173,
+    desc:'Highest peak in Antarctica.',
+    stat:'Elevation: 4,892 m (16,050 ft)' },
+  { name:'Mauna Kea',          cat:'mountain', lat:19.8207, lng:-155.4681,
+    desc:'Tallest mountain from ocean floor to summit.',
+    stat:'Total height: 10,210 m (33,500 ft) from seafloor' },
+
+  // ── Mountain Ranges ─────────────────────────────────────────
+  { name:'Himalayas',          cat:'range', lat:28.0, lng:84.0,
+    desc:'Greatest mountain system on Earth — home to the 10 highest peaks.',
+    stat:'Length: 2,400 km | Highest: 8,849 m' },
+  { name:'Andes Mountains',    cat:'range', lat:-20.0, lng:-67.0,
+    desc:"World's longest continental mountain range.",
+    stat:'Length: 7,000 km | Highest: 6,961 m' },
+  { name:'Rocky Mountains',    cat:'range', lat:47.0, lng:-114.0,
+    desc:'Major range in western North America.',
+    stat:'Length: 4,800 km | Highest: 4,399 m' },
+  { name:'Alps',               cat:'range', lat:46.5, lng:10.0,
+    desc:'Central European mountain arc.',
+    stat:'Length: 1,200 km | Highest: 4,808 m' },
+  { name:'Atlas Mountains',    cat:'range', lat:32.0, lng:-2.0,
+    desc:'Mountain belt across Morocco, Algeria, and Tunisia.',
+    stat:'Length: 2,500 km | Highest: 4,167 m' },
+  { name:'Ural Mountains',     cat:'range', lat:60.0, lng:60.0,
+    desc:'Natural boundary between Europe and Asia.',
+    stat:'Length: 2,500 km | Highest: 1,895 m' },
+  { name:'Appalachians',       cat:'range', lat:37.0, lng:-81.0,
+    desc:'Ancient range in eastern North America.',
+    stat:'Length: 2,400 km | Highest: 2,037 m' },
+  { name:'Hindu Kush',         cat:'range', lat:36.0, lng:71.0,
+    desc:'Mountain range spanning Afghanistan and Pakistan.',
+    stat:'Length: 800 km | Highest: 7,708 m' },
+  { name:'Karakoram',          cat:'range', lat:35.5, lng:77.0,
+    desc:'Home to K2 and four other 8,000 m peaks.',
+    stat:'Length: 500 km | 4 peaks over 8,000 m' },
+
+  // ── Rivers ──────────────────────────────────────────────────
+  { name:'Amazon River',       cat:'river', lat:-3.4, lng:-58.4,
+    desc:"Largest river by water discharge; drains Earth's greatest rainforest.",
+    stat:'Length: 6,992 km | Discharge: 209,000 m³/s' },
+  { name:'Nile River',         cat:'river', lat:20.0, lng:32.0,
+    desc:'Traditionally the longest river; flows through 11 countries.',
+    stat:'Length: 6,650 km' },
+  { name:'Yangtze River',      cat:'river', lat:30.5, lng:105.0,
+    desc:'Longest river in Asia; heart of Chinese civilisation.',
+    stat:'Length: 6,300 km' },
+  { name:'Mississippi River',  cat:'river', lat:38.0, lng:-90.0,
+    desc:"Second longest river in North America.",
+    stat:'Length: 3,730 km' },
+  { name:'Congo River',        cat:'river', lat:-3.0, lng:22.0,
+    desc:"Second by discharge; world's deepest river.",
+    stat:'Length: 4,700 km | Max depth: 220 m' },
+  { name:'Ganges River',       cat:'river', lat:25.0, lng:83.0,
+    desc:'Sacred river of South Asia supporting 400 million people.',
+    stat:'Length: 2,525 km' },
+  { name:'Ob–Irtysh System',   cat:'river', lat:62.0, lng:68.0,
+    desc:'Longest river system in Russia and Siberia.',
+    stat:'Length: 5,410 km' },
+  { name:'Volga River',        cat:'river', lat:53.0, lng:46.0,
+    desc:"Europe's longest river.",
+    stat:'Length: 3,531 km' },
+  { name:'Danube River',       cat:'river', lat:46.0, lng:20.0,
+    desc:'Flows through 10 countries in Central Europe.',
+    stat:'Length: 2,860 km' },
+  { name:'Niger River',        cat:'river', lat:10.0, lng:3.0,
+    desc:'Principal river of West Africa.',
+    stat:'Length: 4,184 km' },
+
+  // ── Oceans ──────────────────────────────────────────────────
+  { name:'Pacific Ocean',      cat:'ocean', lat:0.0, lng:-160.0,
+    desc:"World's largest and deepest ocean — covers more than all land combined.",
+    stat:'Area: 165.25 million km² | Max depth: 11,034 m (Mariana Trench)' },
+  { name:'Atlantic Ocean',     cat:'ocean', lat:0.0, lng:-30.0,
+    desc:"World's second largest ocean; separates the Americas from Eurasia.",
+    stat:'Area: 106.46 million km²' },
+  { name:'Indian Ocean',       cat:'ocean', lat:-20.0, lng:80.0,
+    desc:"World's third largest ocean — warmest of the five.",
+    stat:'Area: 70.56 million km²' },
+  { name:'Arctic Ocean',       cat:'ocean', lat:85.0, lng:0.0,
+    desc:"World's smallest and shallowest ocean; largely ice-covered.",
+    stat:'Area: 14.06 million km²' },
+  { name:'Southern Ocean',     cat:'ocean', lat:-70.0, lng:0.0,
+    desc:'Encircles Antarctica; recognised as newest ocean in 2000.',
+    stat:'Area: 21.96 million km²' },
+
+  // ── Seas ────────────────────────────────────────────────────
+  { name:'Mediterranean Sea',  cat:'sea', lat:35.0, lng:18.0,
+    desc:'Cradle of Western civilisation — surrounded by Europe, Africa, and Asia.',
+    stat:'Area: 2.5 million km²' },
+  { name:'Arabian Sea',        cat:'sea', lat:15.0, lng:65.0,
+    desc:'Northwestern part of the Indian Ocean, bordering the Arabian Peninsula.',
+    stat:'Area: 3.86 million km²' },
+  { name:'Red Sea',            cat:'sea', lat:20.0, lng:38.0,
+    desc:'World\'s northernmost tropical sea; rich coral reefs.',
+    stat:'Area: 438,000 km²' },
+  { name:'Caribbean Sea',      cat:'sea', lat:15.0, lng:-75.0,
+    desc:'Warm sea southeast of North America, dotted with island chains.',
+    stat:'Area: 2.75 million km²' },
+  { name:'South China Sea',    cat:'sea', lat:12.0, lng:115.0,
+    desc:'Marginal sea of the Pacific; one of the world\'s busiest shipping lanes.',
+    stat:'Area: 3.5 million km²' },
+  { name:'Coral Sea',          cat:'sea', lat:-18.0, lng:152.0,
+    desc:'Home to the Great Barrier Reef — largest coral reef system on Earth.',
+    stat:'Area: 4.79 million km²' },
+  { name:'Black Sea',          cat:'sea', lat:43.0, lng:33.0,
+    desc:'Inland sea between Eastern Europe and Western Asia.',
+    stat:'Area: 436,402 km²' },
+
+  // ── Lakes ───────────────────────────────────────────────────
+  { name:'Caspian Sea',        cat:'lake', lat:41.0, lng:51.0,
+    desc:"World's largest inland body of water (technically a lake).",
+    stat:'Area: 371,000 km²' },
+  { name:'Lake Superior',      cat:'lake', lat:47.5, lng:-87.0,
+    desc:"World's largest freshwater lake by surface area.",
+    stat:'Area: 82,103 km²' },
+  { name:'Lake Victoria',      cat:'lake', lat:-1.0, lng:33.0,
+    desc:"Africa's largest lake; source of the White Nile.",
+    stat:'Area: 68,870 km²' },
+  { name:'Lake Baikal',        cat:'lake', lat:53.5, lng:108.0,
+    desc:"World's deepest and oldest freshwater lake.",
+    stat:'Area: 31,722 km² | Depth: 1,642 m' },
+  { name:'Lake Titicaca',      cat:'lake', lat:-15.9, lng:-69.3,
+    desc:"World's highest navigable lake.",
+    stat:'Elevation: 3,812 m | Area: 8,372 km²' },
+
+  // ── Forests ─────────────────────────────────────────────────
+  { name:'Amazon Rainforest',         cat:'forest', lat:-5.0, lng:-60.0,
+    desc:"World's largest tropical rainforest — the lungs of the Earth.",
+    stat:'Area: 5.5 million km² | ~10% of all species on Earth' },
+  { name:'Congo Rainforest',          cat:'forest', lat:-1.0, lng:24.0,
+    desc:"World's second largest tropical rainforest.",
+    stat:'Area: 3.3 million km²' },
+  { name:'Boreal Forest (Taiga)',     cat:'forest', lat:60.0, lng:90.0,
+    desc:"World's largest biome, stretching across the northern hemisphere.",
+    stat:'Area: ~17 million km²' },
+  { name:'Southeast Asian Rainforest',cat:'forest', lat:5.0, lng:115.0,
+    desc:'Ancient rainforests of Borneo, Sumatra, and the Malay Peninsula.',
+    stat:'Area: ~2.4 million km²' },
+  { name:'Daintree Rainforest',       cat:'forest', lat:-16.0, lng:145.5,
+    desc:"World's oldest tropical rainforest; UNESCO World Heritage Site.",
+    stat:'Area: 1,200 km² | Age: ~135 million years' },
+  { name:'Black Forest',              cat:'forest', lat:48.0, lng:8.2,
+    desc:'Dense forested mountain range in southwestern Germany.',
+    stat:'Area: 6,009 km²' },
+
+  // ── Plains ──────────────────────────────────────────────────
+  { name:'Great Plains',         cat:'plain', lat:40.0, lng:-100.0,
+    desc:"Vast shortgrass prairie in central North America — America's breadbasket.",
+    stat:'Area: ~1.3 million km²' },
+  { name:'West Siberian Plain',  cat:'plain', lat:60.0, lng:75.0,
+    desc:"World's largest unbroken lowland.",
+    stat:'Area: 2.6 million km²' },
+  { name:'Indo-Gangetic Plain',  cat:'plain', lat:27.0, lng:79.0,
+    desc:'Greatest expanse of alluvial soil; supports ~1 billion people.',
+    stat:'Area: 700,000 km²' },
+  { name:'Pampas',               cat:'plain', lat:-35.0, lng:-63.0,
+    desc:'Fertile temperate grasslands of South America.',
+    stat:'Area: 750,000 km²' },
+  { name:'Eurasian Steppe',      cat:'plain', lat:48.0, lng:55.0,
+    desc:"World's largest grassland belt; stretches from Hungary to China.",
+    stat:'Length: ~8,000 km' },
+  { name:'Serengeti Plain',      cat:'plain', lat:-2.0, lng:35.0,
+    desc:'African savanna ecosystem hosting the Great Migration.',
+    stat:'Area: 30,000 km²' },
+
+  // ── Deserts ─────────────────────────────────────────────────
+  { name:'Sahara Desert',       cat:'desert', lat:23.0, lng:12.0,
+    desc:"World's largest hot desert; larger than the continental USA.",
+    stat:'Area: 9.2 million km²' },
+  { name:'Arabian Desert',      cat:'desert', lat:22.0, lng:46.0,
+    desc:'Largest desert in Asia, spanning the Arabian Peninsula.',
+    stat:'Area: 2.33 million km²' },
+  { name:'Gobi Desert',         cat:'desert', lat:42.0, lng:105.0,
+    desc:'Cold rain-shadow desert in China and Mongolia.',
+    stat:'Area: 1.3 million km²' },
+  { name:'Atacama Desert',      cat:'desert', lat:-24.0, lng:-69.0,
+    desc:"World's driest non-polar desert; some areas have no recorded rain.",
+    stat:'Area: 105,000 km²' },
+  { name:'Patagonian Desert',   cat:'desert', lat:-45.0, lng:-67.0,
+    desc:"South America's largest desert, formed in the Andes rain shadow.",
+    stat:'Area: 673,000 km²' },
+  { name:'Antarctic Desert',    cat:'desert', lat:-80.0, lng:45.0,
+    desc:"World's largest cold desert; receives <200 mm precipitation/year.",
+    stat:'Area: 14.2 million km²' },
+
+  // ── Hills ───────────────────────────────────────────────────
+  { name:'Scottish Highlands',  cat:'hill', lat:57.0, lng:-4.0,
+    desc:'Ancient, rugged uplands of northern Scotland.',
+    stat:'Highest point: Ben Nevis 1,345 m' },
+  { name:'Vindhya Range',       cat:'hill', lat:24.0, lng:79.0,
+    desc:'Ancient hill system dividing the Indian subcontinent.',
+    stat:'Avg elevation: 300–650 m' },
+  { name:'Ethiopian Highlands', cat:'hill', lat:9.0, lng:39.0,
+    desc:"Africa's largest continuous elevated area.",
+    stat:'Area: 550,000 km² | Peak: 4,550 m' },
+
+  // ── Islands & Poles ─────────────────────────────────────────
+  { name:'Greenland',           cat:'island', lat:72.0, lng:-42.0,
+    desc:"World's largest island; ~80% covered by ice sheet.",
+    stat:'Area: 2.166 million km² | Ice volume: 2.85 million km³' },
+  { name:'Antarctica',          cat:'island', lat:-82.0, lng:30.0,
+    desc:'Coldest, driest, windiest continent; 98% covered by ice.',
+    stat:'Area: 14 million km² | Ice thickness up to 4.8 km' },
+  { name:'Borneo',              cat:'island', lat:1.0, lng:114.0,
+    desc:"World's third largest island; ancient rainforest habitat.",
+    stat:'Area: 743,330 km²' },
+  { name:'New Guinea',          cat:'island', lat:-5.5, lng:141.0,
+    desc:"World's second largest island; extreme biodiversity.",
+    stat:'Area: 785,753 km²' },
+  { name:'Iceland',             cat:'island', lat:64.9, lng:-18.5,
+    desc:'Volcanic island straddling the Mid-Atlantic Ridge.',
+    stat:'Area: 103,000 km² | 130 volcanoes' },
+];
+
+// ================================================================
+//  THREE.JS SETUP
+// ================================================================
+const W = window.innerWidth, H = window.innerHeight;
+const scene    = new THREE.Scene();
+const camera   = new THREE.PerspectiveCamera(45, W/H, 0.1, 1000);
+camera.position.z = 2.6;
+
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+renderer.setSize(W, H);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+// ── Lighting ──────────────────────────────────────────────────
+const ambient = new THREE.AmbientLight(0x223344, 1.2);
+scene.add(ambient);
+const sun = new THREE.DirectionalLight(0xfff8ee, 2.0);
+sun.position.set(5, 3, 5);
+scene.add(sun);
+const rimLight = new THREE.DirectionalLight(0x1133aa, 0.4);
+rimLight.position.set(-5, -2, -5);
+scene.add(rimLight);
+
+// ── Starfield ──────────────────────────────────────────────────
+(function buildStars(){
+  const geo = new THREE.BufferGeometry();
+  const n   = 12000;
+  const pos = new Float32Array(n*3);
+  const col = new Float32Array(n*3);
+  for(let i=0;i<n;i++){
+    const r   = 350 + Math.random()*150;
+    const phi = Math.acos(2*Math.random()-1);
+    const tht = 2*Math.PI*Math.random();
+    pos[i*3]   = r*Math.sin(phi)*Math.cos(tht);
+    pos[i*3+1] = r*Math.cos(phi);
+    pos[i*3+2] = r*Math.sin(phi)*Math.sin(tht);
+    // subtle colour variation
+    const t = Math.random();
+    col[i*3]   = 0.8+t*0.2;
+    col[i*3+1] = 0.85+t*0.1;
+    col[i*3+2] = 0.9+t*0.1;
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  geo.setAttribute('color',    new THREE.BufferAttribute(col,3));
+  const mat = new THREE.PointsMaterial({size:0.35, sizeAttenuation:true, vertexColors:true});
+  scene.add(new THREE.Points(geo,mat));
+})();
+
+// ── Globe group ───────────────────────────────────────────────
+const globeGroup = new THREE.Group();
+scene.add(globeGroup);
+
+// Axial tilt ~23.5°
+globeGroup.rotation.z = 23.5 * Math.PI / 180;
+
+// ── Earth sphere ──────────────────────────────────────────────
+const earthGeo = new THREE.SphereGeometry(1, 64, 64);
+const earthMat = new THREE.MeshPhongMaterial({ specular:0x334455, shininess:25 });
+const earth    = new THREE.Mesh(earthGeo, earthMat);
+globeGroup.add(earth);
+
+// ── Cloud layer ───────────────────────────────────────────────
+const cloudGeo = new THREE.SphereGeometry(1.012, 64, 64);
+const cloudMat = new THREE.MeshPhongMaterial({ transparent:true, opacity:0.22, depthWrite:false });
+const clouds   = new THREE.Mesh(cloudGeo, cloudMat);
+globeGroup.add(clouds);
+
+// ── Atmosphere glow ───────────────────────────────────────────
+const atmGeo = new THREE.SphereGeometry(1.025, 64, 64);
+const atmMat = new THREE.MeshPhongMaterial({ color:0x4499ff, transparent:true, opacity:0.07 });
+globeGroup.add(new THREE.Mesh(atmGeo, atmMat));
+const outerGeo = new THREE.SphereGeometry(1.055, 64, 64);
+const outerMat = new THREE.MeshPhongMaterial({ color:0x2255aa, transparent:true, opacity:0.04, side:THREE.BackSide });
+globeGroup.add(new THREE.Mesh(outerGeo, outerMat));
+
+// ================================================================
+//  TEXTURE LOADING
+// ================================================================
+const texLoader = new THREE.TextureLoader();
+texLoader.crossOrigin = 'anonymous';
+
+const EARTH_URLS = [
+  'https://unpkg.com/three@0.128.0/examples/textures/land_ocean_ice_cloud_2048.jpg',
+  'https://raw.githubusercontent.com/mrdoob/three.js/r128/examples/textures/land_ocean_ice_cloud_2048.jpg',
+];
+const CLOUD_URLS = [
+  'https://unpkg.com/three@0.128.0/examples/textures/water.jpg',
+];
+
+function tryLoad(urls, onLoad, idx=0){
+  if(idx>=urls.length){ onLoad(null); return; }
+  texLoader.load(urls[idx], onLoad, undefined, ()=>tryLoad(urls,onLoad,idx+1));
+}
+
+function makeProceduralEarth(){
+  const c=document.createElement('canvas');
+  c.width=2048; c.height=1024;
+  const x=c.getContext('2d');
+  // deep ocean gradient
+  const og=x.createLinearGradient(0,0,0,1024);
+  og.addColorStop(0,'#092840'); og.addColorStop(.5,'#0d3d5c'); og.addColorStop(1,'#092840');
+  x.fillStyle=og; x.fillRect(0,0,2048,1024);
+  // helper: draw land patch
+  function land(ex,ey,rx,ry,rot=0,col='#2d6a2d'){
+    x.save(); x.translate(ex,ey); x.rotate(rot);
+    x.fillStyle=col; x.beginPath();
+    x.ellipse(0,0,rx,ry,0,0,Math.PI*2); x.fill(); x.restore();
+  }
+  // North America
+  land(390,270,155,185,-0.25,'#2a5e2a');
+  land(340,185,95,75,0.2,'#346e34');
+  land(420,360,70,90,0.3,'#245a24'); // central america
+  // South America
+  land(455,530,85,165,0.12,'#2d6a2d');
+  land(510,640,45,70,0.2,'#266226'); // chile/patagonia
+  // Europe
+  land(1005,225,75,65,0,'#3d7a3d');
+  land(1060,260,55,45,0.3,'#347034');
+  // Africa
+  land(1015,450,115,185,0,'#2d6a2d');
+  land(1010,330,60,45,0,'#8b7355'); // sahara
+  // Asia
+  land(1360,260,310,185,-0.08,'#2d6a2d');
+  land(1290,370,185,95,0,'#2a5e2a');
+  land(1500,310,160,90,0.1,'#3d7a3d'); // SE Asia
+  land(1180,245,90,80,0,'#346e34'); // Middle East
+  // Snow & desert overlays
+  x.fillStyle='#9b8555';
+  land(1010,310,90,42,0,'#a89060'); // N.Africa desert
+  land(1150,295,70,35,-0.2,'#9b8555'); // Arabia
+  land(1370,300,95,38,0,'#8b7a55'); // Himalayas hint
+  // Australia
+  land(1610,590,115,80,0,'#7a6040');
+  land(1640,555,55,30,0,'#9b8555'); // outback
+  // Greenland
+  land(885,140,70,85,0,'#cce0ee');
+  // Antarctica
+  x.fillStyle='#d0e8f5';
+  x.fillRect(0,940,2048,84);
+  x.fillStyle='#dff0ff';
+  x.fillRect(0,970,2048,54);
+  // Arctic
+  x.fillStyle='rgba(200,230,255,0.5)';
+  x.fillRect(0,0,2048,45);
+  return new THREE.CanvasTexture(c);
+}
+
+function makeProceduralClouds(){
+  const c=document.createElement('canvas');
+  c.width=1024; c.height=512;
+  const x=c.getContext('2d');
+  x.fillStyle='rgba(0,0,0,0)'; x.fillRect(0,0,1024,512);
+  x.fillStyle='rgba(255,255,255,0.15)';
+  const bands=[[0,.25,1024,60],[0,.6,800,50],[200,.75,700,40]];
+  bands.forEach(([sx,yf,w,h])=>{
+    x.beginPath(); x.ellipse(sx+w/2,yf*512,w/2,h,0,0,Math.PI*2); x.fill();
+  });
+  return new THREE.CanvasTexture(c);
+}
+
+let assetsReady = 0;
+function checkReady(){
+  assetsReady++;
+  if(assetsReady>=1) hideLoading(); // show after earth texture resolved
+}
+
+tryLoad(EARTH_URLS, tex=>{
+  earthMat.map = tex || makeProceduralEarth();
+  earthMat.needsUpdate = true;
+  checkReady();
+});
+
+tryLoad(CLOUD_URLS, tex=>{
+  if(tex){ cloudMat.map=tex; cloudMat.needsUpdate=true; }
+});
+
+function hideLoading(){
+  const el=document.getElementById('loading');
+  el.classList.add('hidden');
+  setTimeout(()=>el.remove(),700);
+}
+
+// ================================================================
+//  MARKERS
+// ================================================================
+function latLngTo3D(lat, lng, r=1.018){
+  const phi = (90-lat)*Math.PI/180;
+  const tht = (lng+180)*Math.PI/180;
+  return new THREE.Vector3(
+    -r*Math.sin(phi)*Math.cos(tht),
+     r*Math.cos(phi),
+     r*Math.sin(phi)*Math.sin(tht)
+  );
+}
+
+const markerMeshes = [];
+const rings        = [];
+
+FEATURES.forEach((f,i)=>{
+  const col = CAT_COLOR[f.cat] || '#ffffff';
+  const pos = latLngTo3D(f.lat, f.lng);
+  const normal = pos.clone().normalize();
+
+  // Core dot
+  const dotMat = new THREE.MeshBasicMaterial({ color: col });
+  const dot    = new THREE.Mesh(new THREE.SphereGeometry(0.0075, 8, 8), dotMat);
+  dot.position.copy(pos);
+  dot.userData = { featureIndex: i };
+  globeGroup.add(dot);
+  markerMeshes.push(dot);
+
+  // Halo ring
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: col, transparent:true, opacity:0.5, side:THREE.DoubleSide
+  });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.011, 0.016, 20), ringMat);
+  ring.position.copy(pos);
+  ring.lookAt(normal.clone().add(pos));
+  ring.userData = { phase: Math.random()*Math.PI*2 };
+  globeGroup.add(ring);
+  rings.push(ring);
+});
+
+// ================================================================
+//  LEGEND
+// ================================================================
+document.getElementById('counter').textContent = FEATURES.length + ' features';
+
+const legendEl = document.getElementById('legend');
+legendEl.innerHTML = '<h3>Physical Features</h3>' +
+  CATEGORIES.map(c=>`
+    <div class="leg">
+      <div class="leg-dot" style="background:${c.color};box-shadow:0 0 5px ${c.color}88"></div>
+      <span>${c.label}</span>
+    </div>`).join('');
+
+// ================================================================
+//  INTERACTION
+// ================================================================
+const raycaster = new THREE.Raycaster();
+raycaster.params.Points.threshold = 0.01;
+const mouse   = new THREE.Vector2();
+const tooltip = document.getElementById('tooltip');
+
+let isDragging=false, dragMoved=false, dragStart=0;
+let prevX=0, prevY=0;
+let velX=0, velY=0;
+let autoSpin=true, spinTimeout=null;
+
+function xy(e){ return e.touches ? {x:e.touches[0].clientX,y:e.touches[0].clientY} : {x:e.clientX,y:e.clientY}; }
+
+renderer.domElement.addEventListener('mousedown', e=>{ const {x,y}=xy(e); isDragging=true; dragMoved=false; dragStart=Date.now(); prevX=x; prevY=y; autoSpin=false; clearTimeout(spinTimeout); });
+renderer.domElement.addEventListener('touchstart',e=>{ e.preventDefault(); const {x,y}=xy(e); isDragging=true; dragMoved=false; dragStart=Date.now(); prevX=x; prevY=y; autoSpin=false; clearTimeout(spinTimeout); },{passive:false});
+
+function onMove(e){
+  if(!isDragging) return;
+  if(e.cancelable) e.preventDefault();
+  const {x,y}=xy(e);
+  const dx=x-prevX, dy=y-prevY;
+  if(Math.abs(dx)>1||Math.abs(dy)>1) dragMoved=true;
+  velY = dx*0.006; velX = dy*0.006;
+  globeGroup.rotation.y += velY;
+  globeGroup.rotation.x = clampTilt(globeGroup.rotation.x + velX);
+  prevX=x; prevY=y;
+}
+renderer.domElement.addEventListener('mousemove', onMove);
+renderer.domElement.addEventListener('touchmove',  onMove, {passive:false});
+
+function onUp(e){
+  const wasClick = !dragMoved && Date.now()-dragStart < 350;
+  isDragging=false;
+  if(wasClick) handleClick(e);
+  spinTimeout = setTimeout(()=>{ autoSpin=true; },4000);
+}
+renderer.domElement.addEventListener('mouseup',   onUp);
+renderer.domElement.addEventListener('touchend',  onUp);
+
+renderer.domElement.addEventListener('wheel', e=>{
+  camera.position.z = Math.max(1.4, Math.min(5, camera.position.z + e.deltaY*0.002));
+  e.preventDefault();
+},{passive:false});
+
+function clampTilt(v){ return Math.max(-Math.PI/2.2, Math.min(Math.PI/2.2, v)); }
+
+function handleClick(e){
+  const src = e.changedTouches ? e.changedTouches[0] : e;
+  const cx=src.clientX, cy=src.clientY;
+  mouse.x = (cx/window.innerWidth)*2-1;
+  mouse.y = -(cy/window.innerHeight)*2+1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(markerMeshes);
+  if(hits.length){
+    const f = FEATURES[hits[0].object.userData.featureIndex];
+    showTooltip(f, cx, cy);
+  } else {
+    tooltip.style.display='none';
+  }
+}
+
+function showTooltip(f, cx, cy){
+  const col = CAT_COLOR[f.cat]||'#fff';
+  tooltip.innerHTML = `
+    <span class="t-close" onclick="this.parentElement.style.display='none'">✕</span>
+    <div class="t-type" style="color:${col}">${f.cat.toUpperCase()}</div>
+    <div class="t-name">${f.name}</div>
+    <div class="t-desc">${f.desc}</div>
+    <div class="t-stat">${f.stat}</div>`;
+  tooltip.style.display='block';
+  // Position smartly
+  const tw=290, th=160;
+  let tx=cx+18, ty=cy-20;
+  if(tx+tw>window.innerWidth)  tx=cx-tw-18;
+  if(ty+th>window.innerHeight) ty=window.innerHeight-th-10;
+  if(ty<10) ty=10;
+  tooltip.style.left=tx+'px';
+  tooltip.style.top=ty+'px';
+}
+
+// ================================================================
+//  ANIMATION
+// ================================================================
+let frame=0;
+function animate(){
+  requestAnimationFrame(animate);
+  frame++;
+
+  if(autoSpin && !isDragging){
+    globeGroup.rotation.y += 0.0018;
+  } else if(!isDragging){
+    velX *= 0.93; velY *= 0.93;
+    globeGroup.rotation.y = globeGroup.rotation.y + velY;
+    globeGroup.rotation.x = clampTilt(globeGroup.rotation.x + velX);
+  }
+
+  // Slowly rotate clouds in opposite direction for realism
+  clouds.rotation.y += 0.0005;
+
+  // Pulse rings
+  rings.forEach((r,i)=>{
+    const t = frame*0.025 + r.userData.phase;
+    r.material.opacity = 0.25 + 0.4*Math.abs(Math.sin(t));
+    const s = 1 + 0.25*Math.abs(Math.sin(t));
+    r.scale.set(s,s,1);
+  });
+
+  renderer.render(scene, camera);
+}
+animate();
+
+// ================================================================
+//  RESIZE
+// ================================================================
+window.addEventListener('resize',()=>{
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
